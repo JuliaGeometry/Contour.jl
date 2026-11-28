@@ -69,15 +69,7 @@ maybe be specified by `VT`.
 You'll usually call [`lines`](@ref) on the output of `contour`, and then iterate
 over the result.
 """
-function contour(x, y, z, level::Number; VT=nothing)
-    if !(axes(x) == (axes(z,1),) && axes(y) == (axes(z,2),) || axes(x) == axes(y) == axes(z))
-        throw(ArgumentError("Incompatible input axes in `Contour.contour`."))
-    end
-    ET = promote_type(map(eltype, (x, y, z))...)
-    ET = ET <: Integer ? Float64 : ET
-    VT = VT === nothing ? NTuple{2,ET} : VT
-    trace_contour(x, y, z, level, get_level_cells(z, level), VT)
-end
+contour(x, y, z, level::Number; VT=nothing) = levels(contours(x, y, z, [level]; VT=VT))[1]
 
 """
 `contours` returns a set of isolines.
@@ -91,7 +83,21 @@ function contours end
 Trace the contour levels indicated by the `levels` argument.
 The extracted vertex type maybe be specified by the `VT` keyword.
 """
-contours(x, y, z, levels; VT=nothing) = ContourCollection([contour(x, y, z, l; VT=VT) for l in levels])
+function contours(x, y, z, levels; VT=nothing)
+    if !(axes(x) == (axes(z,1),) && axes(y) == (axes(z,2),) || axes(x) == axes(y) == axes(z))
+        throw(ArgumentError("Incompatible input axes in `Contour.contour`."))
+    end
+    ET = promote_type(map(eltype, (x, y, z))...)
+    ET = ET <: Integer ? Float64 : ET
+    trace_levels(x, y, z, collect(levels), VT === nothing ? NTuple{2,ET} : VT)  # levels: any iterable
+end
+
+# VT as a static parameter: a closure capturing a type value does not infer on Julia 1.10
+function trace_levels(x, y, z, levels, ::Type{VT}) where {VT}
+    # mutable also for static z; shared by all levels: tracing leaves it zeroed
+    codes = fill!(similar(Array{UInt8}, axes(z)), 0x0)
+    ContourCollection(map((h, cells) -> trace_contour(x, y, z, h, cells, codes, VT), levels, level_cells(z, levels)))
+end
 
 """
     contours(x,y,z,Nlevels::Integer;[VT])
@@ -179,22 +185,23 @@ const edge_LUT = (SW, SE, EW, NE, 0x0, NS, NW, NW, NS, 0x0, NE, EW, SE, SW)
 # the type of crossing that a cell contains.  While most
 # cells will have only one crossing, cell type 5 and 10 will
 # have two crossings.
-function get_next_edge!(cells::Dict, key, entry_edge::UInt8)
-    cell = pop!(cells, key)
+function get_next_edge!(codes::AbstractMatrix{UInt8}, key, entry_edge::UInt8)
+    cell = codes[key...]
+    codes[key...] = 0x0
     if cell == NWSE
         if entry_edge == N || entry_edge == W
-            cells[key] = SE
+            codes[key...] = SE
             cell = NW
         else #SE
-            cells[key] = NW
+            codes[key...] = NW
             cell = SE
         end
     elseif cell == NESW
         if entry_edge == N || entry_edge == E
-            cells[key] = SW
+            codes[key...] = SW
             cell = NE
         else #SW
-            cells[key] = NE
+            codes[key...] = NE
             cell = SW
         end
     end
@@ -229,39 +236,44 @@ end
     case
 end
 
-function get_level_cells(z, h::Number)
-    cells = Dict{Tuple{Int,Int},UInt8}()
+# For each level, the cells it crosses, in column-major order. With levels sorted, a point's
+# bin is the number of levels l with z > l; the k-th sorted level crosses a cell iff its
+# corner bins include both < k and >= k. One pass over z serves all levels.
+function level_cells(z, levels)
+    perm = sortperm(levels)
+    sorted = levels[perm]
+    cells = [Tuple{Int,Int}[] for _ in levels]
     x_ax, y_ax = axes(z)
-
-    @inbounds for xi in first(x_ax):last(x_ax)-1
-        for yi in first(y_ax):last(y_ax)-1
-            elts = (z[xi, yi], z[xi + 1, yi], z[xi + 1, yi + 1], z[xi, yi + 1])
-            case = _get_case(elts, h)
-
-            # Contour does not go through these cells
-            if iszero(case) || case == 0x0f
-                continue
+    prev, cur = similar(Array{Int}, x_ax), similar(Array{Int}, x_ax)  # bins of the previous and current column
+    b = 0
+    @inbounds for yi in y_ax
+        for xi in x_ax
+            zi = z[xi, yi]
+            # walk from the previous point's bin; NaN levels sort last and are never passed
+            while b < length(sorted) && zi > sorted[b + 1]
+                b += 1
             end
-
-            # Process ambiguous cells (case 5 and 10) using
-            # a bilinear interpolation of the cell-center value.
-            if case == 0x05
-                cells[(xi, yi)] = 0.25*sum(elts) >= h ? NWSE : NESW
-            elseif case == 0x0a
-                cells[(xi, yi)] = 0.25*sum(elts) >= h ? NESW : NWSE
-            else
-                cells[(xi, yi)] = edge_LUT[case]
+            while b > 0 && !(zi > sorted[b])
+                b -= 1
+            end
+            cur[xi] = b
+            if xi > first(x_ax) && yi > first(y_ax)
+                lo = min(prev[xi - 1], prev[xi], cur[xi - 1], cur[xi])
+                hi = max(prev[xi - 1], prev[xi], cur[xi - 1], cur[xi])
+                for k in lo+1:hi
+                    push!(cells[perm[k]], (xi - 1, yi - 1))
+                end
             end
         end
+        prev, cur = cur, prev
     end
-
     return cells
 end
 
 
 # Given a cell and a starting edge, we follow the contour line until we either
 # hit the boundary of the input data, or we form a closed contour.
-function chase!(cells, curve, x, y, z, h, start, entry_edge, xi_range, yi_range, ::Type{VT}) where VT
+function chase!(codes, curve, x, y, z, h, start, entry_edge, xi_range, yi_range, ::Type{VT}) where VT
 
     ind = start
 
@@ -272,7 +284,7 @@ function chase!(cells, curve, x, y, z, h, start, entry_edge, xi_range, yi_range,
     loopback_edge = entry_edge
 
     @inbounds while true
-        exit_edge = get_next_edge!(cells, ind, entry_edge)
+        exit_edge = get_next_edge!(codes, ind, entry_edge)
 
         push!(curve, interpolate(x, y, z, h, ind, exit_edge, VT))
 
@@ -286,52 +298,61 @@ function chase!(cells, curve, x, y, z, h, start, entry_edge, xi_range, yi_range,
 end
 
 
-function trace_contour(x, y, z, h::Number, cells::Dict, VT)
+# `cells` are the cells crossed at level h; `codes` must be all zero and is left so.
+function trace_contour(x, y, z, h::Number, cells, codes, ::Type{VT}) where {VT}
 
-    contours = ContourLevel(h, Curve2{VT}[])
+    lines = Curve2{VT}[]
 
     x_ax, y_ax = axes(z)
     xi_range = first(x_ax):last(x_ax)-1
     yi_range = first(y_ax):last(y_ax)-1
 
+    @inbounds for (xi, yi) in cells
+        elts = (z[xi, yi], z[xi + 1, yi], z[xi + 1, yi + 1], z[xi, yi + 1])
+        case = _get_case(elts, h)
 
-    # When tracing out contours, this algorithm picks an arbitrary
-    # starting cell, then first follows the contour in one direction
-    # until it either ends up where it started # or at one of the boundaries.
-    # It then tries to trace the contour in the opposite direction.
-
-    @inbounds while length(cells) > 0
-        contour_arr = VT[]
-
-        # Pick initial box
-        ind, cell = first(cells)
-
-        # Pick a starting edge
-        crossing = get_first_crossing(cell)
-        starting_edge = 0x01 << trailing_zeros(crossing)
-
-        # Add the contour entry location for cell (xi_0,yi_0)
-        push!(contour_arr, interpolate(x, y, z, h, ind, starting_edge, VT))
-
-        # Start trace in forward direction
-        ind_end = chase!(cells, contour_arr, x, y, z, h, ind, starting_edge, xi_range, yi_range, VT)
-
-        if ind == ind_end
-            push!(contours.lines, Curve2(contour_arr))
-            continue
+        # Process ambiguous cells (case 5 and 10) using
+        # a bilinear interpolation of the cell-center value.
+        if case == 0x05
+            codes[xi, yi] = 0.25*sum(elts) >= h ? NWSE : NESW
+        elseif case == 0x0a
+            codes[xi, yi] = 0.25*sum(elts) >= h ? NESW : NWSE
+        else
+            codes[xi, yi] = edge_LUT[case]
         end
-
-        ind, starting_edge = advance_edge(ind, starting_edge)
-
-        if ind[2] ∈ yi_range && ind[1] ∈ xi_range
-            # Start trace in reverse direction
-            chase!(cells, reverse!(contour_arr), x, y, z, h, ind, starting_edge, xi_range, yi_range, VT)
-        end
-
-        push!(contours.lines, Curve2(contour_arr))
     end
 
-    return contours
+    # Each line starts at the first listed cell with a crossing left, is followed in one
+    # direction until it closes or hits the boundary, then from the start in the other
+    # direction. Tracing clears the crossings it passes, so every listed cell ends at zero.
+    @inbounds for start in cells
+        while !iszero(codes[start...])
+            contour_arr = VT[]
+
+            # Pick a starting edge
+            crossing = get_first_crossing(codes[start...])
+            starting_edge = 0x01 << trailing_zeros(crossing)
+
+            # Add the contour entry location for the start cell
+            push!(contour_arr, interpolate(x, y, z, h, start, starting_edge, VT))
+
+            # Start trace in forward direction
+            ind_end = chase!(codes, contour_arr, x, y, z, h, start, starting_edge, xi_range, yi_range, VT)
+
+            if ind_end != start
+                ind, entry_edge = advance_edge(start, starting_edge)
+
+                if ind[2] ∈ yi_range && ind[1] ∈ xi_range
+                    # Start trace in reverse direction
+                    chase!(codes, reverse!(contour_arr), x, y, z, h, ind, entry_edge, xi_range, yi_range, VT)
+                end
+            end
+
+            push!(lines, Curve2(contour_arr))
+        end
+    end
+
+    return ContourLevel(h, lines)
 
 end
 
