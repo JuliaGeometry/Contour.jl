@@ -4,6 +4,7 @@ using Contour, Test
 
 include("verify_vertices.jl")
 include("interface.jl")
+include("levels.jl")
 
 
 #issue 59
