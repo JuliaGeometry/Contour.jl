@@ -42,21 +42,25 @@ end
 function interpolate(x::AbstractMatrix, y::AbstractMatrix, z::AbstractMatrix, h::Number, ind, edge::UInt8, ::Type{VT}) where {VT}
     xi, yi = ind
     @inbounds if edge == W
-        Δ = [y[xi,  yi+1] - y[xi,  yi  ], x[xi,  yi+1] - x[xi,  yi  ]].*(h - z[xi,  yi  ])/(z[xi,  yi+1] - z[xi,  yi  ])
-        y_interp = y[xi,yi] + Δ[1]
-        x_interp = x[xi,yi] + Δ[2]
+        dh = h - z[xi, yi]
+        dz = z[xi, yi + 1] - z[xi, yi]
+        y_interp = y[xi, yi] + (y[xi, yi + 1] - y[xi, yi]) * dh / dz
+        x_interp = x[xi, yi] + (x[xi, yi + 1] - x[xi, yi]) * dh / dz
     elseif edge == E
-        Δ = [y[xi+1,yi+1] - y[xi+1,yi  ], x[xi+1,yi+1] - x[xi+1,yi  ]].*(h - z[xi+1,yi  ])/(z[xi+1,yi+1] - z[xi+1,yi  ])
-        y_interp = y[xi+1,yi] + Δ[1]
-        x_interp = x[xi+1,yi] + Δ[2]
+        dh = h - z[xi + 1, yi]
+        dz = z[xi + 1, yi + 1] - z[xi + 1, yi]
+        y_interp = y[xi + 1, yi] + (y[xi + 1, yi + 1] - y[xi + 1, yi]) * dh / dz
+        x_interp = x[xi + 1, yi] + (x[xi + 1, yi + 1] - x[xi + 1, yi]) * dh / dz
     elseif edge == N
-        Δ = [y[xi+1,yi+1] - y[xi,  yi+1], x[xi+1,yi+1] - x[xi,  yi+1]].*(h - z[xi,  yi+1])/(z[xi+1,yi+1] - z[xi,  yi+1])
-        y_interp = y[xi,yi+1] + Δ[1]
-        x_interp = x[xi,yi+1] + Δ[2]
+        dh = h - z[xi, yi + 1]
+        dz = z[xi + 1, yi + 1] - z[xi, yi + 1]
+        y_interp = y[xi, yi + 1] + (y[xi + 1, yi + 1] - y[xi, yi + 1]) * dh / dz
+        x_interp = x[xi, yi + 1] + (x[xi + 1, yi + 1] - x[xi, yi + 1]) * dh / dz
     elseif edge == S
-        Δ = [y[xi+1,yi  ] - y[xi,  yi  ], x[xi+1,yi  ] - x[xi,  yi  ]].*(h - z[xi,  yi  ])/(z[xi+1,yi  ] - z[xi,  yi  ])
-        y_interp = y[xi,yi] + Δ[1]
-        x_interp = x[xi,yi] + Δ[2]
+        dh = h - z[xi, yi]
+        dz = z[xi + 1, yi] - z[xi, yi]
+        y_interp = y[xi, yi] + (y[xi + 1, yi] - y[xi, yi]) * dh / dz
+        x_interp = x[xi, yi] + (x[xi + 1, yi] - x[xi, yi]) * dh / dz
     end
 
     return VT <: Tuple ? (x_interp, y_interp) : VT(x_interp, y_interp)
