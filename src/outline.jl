@@ -74,59 +74,32 @@ For regions with an area, this includes the sides of cells that have no usable c
 the pieces of the region that are connected across cell sides are numbered.
 """
 function collect_outline!(workspace::Workspace, grid::Grid, region)
-    classes, piece_on_side = workspace.classes, workspace.piece_on_side
+    classes, usable_cells = workspace.classes, workspace.usable_cells
+    pieces, piece_on_side = workspace.pieces, workspace.piece_on_side
     nx, ny = size(classes)
     empty!(workspace.segments)
-    empty!(workspace.pieces)
+    empty!(pieces)
     fill!(piece_on_side, 0)
     classify_all!(classes, region, grid)
 
     for j in 1:(ny - 1)
         piece_before = 0
-        for block_start in 1:CELLS_PER_BLOCK:(nx - 1)
-            block = block_start:min(block_start + CELLS_PER_BLOCK - 1, nx - 1)
-            if has_no_outline(region, classes, block, j)
+        for i in 1:(nx - 1)
+            cell_classes = corners(classes, i, j)
+            c1, c2, c3, c4 = cell_classes
+            uniform = (c1 == c2) & (c2 == c3) & (c3 == c4)
+            if (uniform && (c1 != INSIDE || !has_area(region))) || !(@inbounds usable_cells[i + 1, j + 1])
                 piece_before = 0
-                has_area(region) && fill!(view(piece_on_side, block), 0)
+                @inbounds piece_on_side[i] = 0
+            elseif uniform && all(neighbors_usable(usable_cells, i, j))
+                piece = join_pieces!(pieces, piece_before, @inbounds piece_on_side[i])
+                piece_before = @inbounds piece_on_side[i] = existing_or_new_piece!(pieces, piece)
             else
-                piece_before = collect_block!(workspace, grid, region, block, j, piece_before)
+                piece_before = add_cell!(workspace, grid, region, cell_classes, i, j, piece_before)
             end
         end
     end
     return
-end
-
-const CELLS_PER_BLOCK = 64
-
-"A quick check that skips most cells, as usually only few are close to the outline."
-function has_no_outline(region, classes, block, j)
-    @inbounds class = classes[first(block), j]
-    has_area(region) && class == INSIDE && return false
-    differences = 0x00
-    @inbounds @simd for i in first(block):(last(block) + 1)
-        differences |= (classes[i, j] ⊻ class) | (classes[i, j + 1] ⊻ class)
-    end
-    return differences == 0x00
-end
-
-function collect_block!(workspace, grid, region, block, j, piece_before)
-    classes, usable_cells = workspace.classes, workspace.usable_cells
-    pieces, piece_on_side = workspace.pieces, workspace.piece_on_side
-    for i in block
-        cell_classes = corners(classes, i, j)
-        c1, c2, c3, c4 = cell_classes
-        uniform = (c1 == c2) & (c2 == c3) & (c3 == c4)
-        if (uniform && (c1 != INSIDE || !has_area(region))) || !(@inbounds usable_cells[i + 1, j + 1])
-            piece_before = 0
-            @inbounds piece_on_side[i] = 0
-        elseif uniform && all(neighbors_usable(usable_cells, i, j))
-            piece = join_pieces!(pieces, piece_before, @inbounds piece_on_side[i])
-            piece_before = @inbounds piece_on_side[i] = existing_or_new_piece!(pieces, piece)
-        else
-            piece_before = add_cell!(workspace, grid, region, cell_classes, i, j, piece_before)
-        end
-    end
-    return piece_before
 end
 
 "Add the segments of a cell at the outline. Returns the piece at the side of the next cell."
