@@ -20,3 +20,11 @@ The Contour.jl package is licensed under the MIT "Expat" License:
 > CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 > TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 > SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The rules by which bands are formed in a cell are derived from the C++ code of the R package
+[isoband](https://github.com/r-lib/isoband) by Claus O. Wilke, which has the same license with these
+notices:
+
+> Copyright (c) 2019 Claus O. Wilke
+>
+> Copyright (c) 2025 isoband authors

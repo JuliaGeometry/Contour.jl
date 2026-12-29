@@ -3,6 +3,8 @@
 ```@docs
 contour
 contours
+contourband
+contourbands
 ```
 
 # Accessors
@@ -13,6 +15,8 @@ levels
 lines
 coordinates
 vertices
+Contour.ContourBand
+Contour.BandPolygon
 ```
 
 # Utilities
