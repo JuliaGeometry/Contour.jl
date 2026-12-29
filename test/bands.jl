@@ -4,6 +4,11 @@ using Contour, Test
 using OffsetArrays
 using StaticArrays
 
+function single(collection)
+    @test length(collection) == 1
+    return first(collection)
+end
+
 ring_points(ring) = Set(ring[1:end-1])
 holes_per_polygon(band) = sort!([length(p.holes) for p in band.polygons])
 doubled_area(ring) = sum(ring[k][1] * ring[k + 1][2] - ring[k + 1][1] * ring[k][2] for k in 1:length(ring)-1)
@@ -13,11 +18,11 @@ peak = [1 1 1; 1 2 1; 1 1 1]
 
 @testset "polygon with hole" begin
     band = contourband(1:3, 1:3, peak, 0.5, 1.5)
-    polygon = only(band.polygons)
+    polygon = single(band.polygons)
     @test ring_points(polygon.outer) == Set((float(i), float(j)) for i in 1:3, j in 1:3 if (i, j) != (2, 2))
-    @test ring_points(only(polygon.holes)) == Set([(1.5, 2.0), (2.0, 2.5), (2.5, 2.0), (2.0, 1.5)])
+    @test ring_points(single(polygon.holes)) == Set([(1.5, 2.0), (2.0, 2.5), (2.5, 2.0), (2.0, 1.5)])
     @test polygon.outer[1] == polygon.outer[end]
-    @test (doubled_area(polygon.outer), doubled_area(only(polygon.holes))) == (8.0, -1.0)
+    @test (doubled_area(polygon.outer), doubled_area(single(polygon.holes))) == (8.0, -1.0)
 end
 
 @testset "island in a hole" begin
@@ -26,7 +31,7 @@ end
 end
 
 @testset "descending coordinates" for x in (1:3, 3:-1:1), y in (1:3, 3:-1:1)
-    polygon = only(contourband(x, y, peak, 0.5, 1.5).polygons)
+    polygon = single(contourband(x, y, peak, 0.5, 1.5).polygons)
     @test (length(polygon.outer), length.(polygon.holes)) == (9, [5])
 end
 
@@ -59,7 +64,7 @@ end
     x = [r * cospi(t) for r in 1.0:3, t in 0:0.25:1]
     y = [r * sinpi(t) for r in 1.0:3, t in 0:0.25:1]
     z = [r for r in 1.0:3, t in 0:0.25:1]
-    polygon = only(contourband(x, y, z, 1.5, 2.5).polygons)
+    polygon = single(contourband(x, y, z, 1.5, 2.5).polygons)
     @test isempty(polygon.holes)
     @test all(p -> any(r -> hypot(p...) ≈ r, (1.5, 2, 2.5)), polygon.outer)
 end

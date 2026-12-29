@@ -15,7 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         version:
-          - '1.10'
+          - '1.0'
+          - '1.6'
           - '1' # latest stable version
         os:
           - ubuntu-latest

@@ -15,7 +15,7 @@ end
 end
 
 @testset "higher values are to the left of a line" begin
-    line = vertices(only(lines(contour(1:3, 1:3, [0 0 0; 0 2 0; 0 0 0], 1))))
+    line = vertices(lines(contour(1:3, 1:3, [0 0 0; 0 2 0; 0 0 0], 1))[1])
     signed_area = sum(line[k][1] * line[k + 1][2] - line[k + 1][1] * line[k][2] for k in 1:length(line)-1) / 2
     @test signed_area == 0.5
 end

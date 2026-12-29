@@ -3,7 +3,7 @@ uuid = "d38c429a-6771-53c6-b99e-75d170b6e991"
 version = "0.7.0"
 
 [compat]
-julia = "1.10"
+julia = "0.7, 1"
 Aqua = "0.8"
 JET = "0.0.1, 0.4, 0.8, 0.9"
 LinearAlgebra = "1"
