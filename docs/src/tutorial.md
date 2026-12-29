@@ -183,3 +183,26 @@ z = [Float64((xi^2 + yi^2)) for xi in x, yi in y] # hide
 contour(x, y, z, 2.3)
 nothing # hide
 ```
+
+## Example: filling the area between levels
+
+[`contourbands`](@ref) computes the areas between neighboring levels. Each band consists of polygons with
+an outer ring and any number of holes, which can be passed to a plotting package. Use `-Inf` and `Inf` to include
+everything below or above a level:
+
+```@example
+using Contour # hide
+x = -3:0.01:3 # hide
+y = -4:0.02:5 # hide
+z = [Float64((xi^2 + yi^2)) for xi in x, yi in y] # hide
+polygon(args...;kwargs...) = nothing # hide
+for band in contourbands(x, y, z, [1, 4, 9, Inf])
+    for p in band.polygons
+        polygon(p.outer, p.holes, color=band.low) # pseudo-code
+    end
+end
+```
+
+## Missing data
+
+Cells with a corner that is `NaN` or infinite are left out. Contour lines end there, and bands have a gap.

@@ -7,6 +7,6 @@ Documentation:
 CI Status:  
 [![Coverage Status](https://img.shields.io/coveralls/JuliaGeometry/Contour.jl.svg?branch=master)](https://coveralls.io/r/JuliaGeometry/Contour.jl)
 
-A generic implementation of the [marching squares](https://en.wikipedia.org/wiki/Marching_squares) algorithm for tracing contour curves on a scalar 2D field.
+A generic implementation of the [marching squares](https://en.wikipedia.org/wiki/Marching_squares) algorithm for tracing contour curves on a scalar 2D field, and for computing the bands between them as polygons with holes.
 
 The main authors of this package are [Darwin Darakananda](https://github.com/darwindarak/) and [Tomas Lycken](https://github.com/tlycken).

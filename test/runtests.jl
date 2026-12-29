@@ -4,6 +4,8 @@ using Contour, Test
 
 include("verify_vertices.jl")
 include("interface.jl")
+include("lines.jl")
+include("bands.jl")
 
 
 #issue 59
