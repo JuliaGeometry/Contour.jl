@@ -44,7 +44,13 @@ function classify_all!(classes, region, grid)
 end
 
 function neighbors_usable(usable, i, j)
-    return @inbounds (usable[i + 1, j], usable[i + 2, j + 1], usable[i + 1, j + 2], usable[i, j + 1])
+    @inbounds begin
+        s1 = usable[i + 1, j]
+        s2 = usable[i + 2, j + 1]
+        s3 = usable[i + 1, j + 2]
+        s4 = usable[i, j + 1]
+    end
+    return (s1, s2, s3, s4)
 end
 
 function find_piece(pieces, piece)
@@ -65,7 +71,9 @@ function join_pieces!(pieces, a, b)
     (a == 0 || a == b) && return b
     b == 0 && return a
     root_a, root_b = find_piece(pieces, a), find_piece(pieces, b)
-    return @inbounds pieces[max(root_a, root_b)] = min(root_a, root_b)
+    joined, absorbed = minmax(root_a, root_b)
+    @inbounds pieces[absorbed] = joined
+    return joined
 end
 
 """
@@ -115,11 +123,11 @@ function add_cell!(workspace, grid, region, classes, i, j, piece_before)
     has_neighbor = neighbors_usable(workspace.usable_cells, i, j)
 
     for s in 1:4
-        stretches[s] == (0, 0) && continue
-        from, to = stretches[s]
-        has_area(region) && !has_neighbor[s] && add_segment!(workspace, from, to, index, side_pieces[s])
-        continued_from, _ = stretches[following_side(s, stretches, classes, split)]
-        to == continued_from || add_segment!(workspace, to, continued_from, index, side_pieces[s])
+        stretch = stretches[s]
+        stretch == NO_STRETCH && continue
+        has_area(region) && !has_neighbor[s] && add_segment!(workspace, stretch.from, stretch.to, index, side_pieces[s])
+        following = stretches[following_side(s, stretches, classes, split)]
+        stretch.to == following.from || add_segment!(workspace, stretch.to, following.from, index, side_pieces[s])
     end
 
     piece_on_side[i] = side_pieces[3]
@@ -132,7 +140,7 @@ function pieces_on_sides!(pieces, classes, stretches, split, neighbor_pieces)
     if split == INSIDE
         joined = join_pieces!(pieces, join_pieces!(pieces, n1, n2), join_pieces!(pieces, n3, n4))
         piece = existing_or_new_piece!(pieces, joined)
-        return map(stretch -> stretch == (0, 0) ? 0 : piece, stretches)
+        return map(stretch -> stretch == NO_STRETCH ? 0 : piece, stretches)
     elseif classes[1] == split
         p = existing_or_new_piece!(pieces, join_pieces!(pieces, n1, n2))
         q = existing_or_new_piece!(pieces, join_pieces!(pieces, n3, n4))

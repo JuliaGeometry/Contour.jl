@@ -54,7 +54,9 @@ struct Grid{X, Y, Z}
         rectilinear = axes(x) == (axes(z, 1),) && axes(y) == (axes(z, 2),)
         curvilinear = axes(x) == axes(y) == axes(z)
         rectilinear || curvilinear || throw(ArgumentError("Incompatible input axes in `Contour.contour`."))
-        return new{X, Y, Z}(x, y, z, (first(axes(z, 1)) - 1, first(axes(z, 2)) - 1))
+        x_offset = first(axes(z, 1)) - 1
+        y_offset = first(axes(z, 2)) - 1
+        return new{X, Y, Z}(x, y, z, (x_offset, y_offset))
     end
 end
 
@@ -64,20 +66,24 @@ Base.@propagate_inbounds x_value(grid::Grid{<:AbstractMatrix}, i, j) = grid.x[i 
 Base.@propagate_inbounds y_value(grid::Grid{<:Any, <:AbstractVector}, i, j) = grid.y[j + grid.offsets[2]]
 Base.@propagate_inbounds y_value(grid::Grid{<:Any, <:AbstractMatrix}, i, j) = grid.y[i + grid.offsets[1], j + grid.offsets[2]]
 
-"""
-The start and end of the edge that the point lies on, as grid indices, and the fraction of the edge
-before the point.
-"""
+"A point on the edge between the grid points `from` and `to`, with the given fraction of the edge before it."
+struct EdgePoint{F}
+    from::Tuple{Int, Int}
+    to::Tuple{Int, Int}
+    fraction::F
+end
+
 function locate_point(grid::Grid, region, id)
     index, kind = grid_index_and_kind(region, id)
     column, row = divrem(index - 1, size(grid.z, 1))
     i, j = row + 1, column + 1
     along_x = kind == X_EDGE_LOW || kind == X_EDGE_HIGH
-    next_i, next_j = along_x ? (i + 1, j) : (i, j + 1)
+    from = (i, j)
+    to = kind == GRID_POINT ? from : along_x ? (i + 1, j) : (i, j + 1)
     level = crossed_level(region, kind)
-    kind == GRID_POINT && return (i, j), (i, j), fraction_before(level, level, level)
-    @inbounds fraction = fraction_before(z_value(grid, i, j), z_value(grid, next_i, next_j), level)
-    return (i, j), (next_i, next_j), fraction
+    @inbounds z0, z1 = z_value(grid, from...), z_value(grid, to...)
+    fraction = fraction_before(z0, z1, level)
+    return EdgePoint(from, to, fraction)
 end
 
 function fraction_before(z0, z1, level)
@@ -85,13 +91,16 @@ function fraction_before(z0, z1, level)
     return a == b ? zero(a / oneunit(a)) : (l - a) / (b - a)
 end
 
-function point_coordinates(grid::Grid, (from, to, fraction))
+function point_coordinates(grid::Grid, point::EdgePoint)
+    from, to, fraction = point.from, point.to, point.fraction
     @inbounds begin
         x0, y0 = x_value(grid, from...), y_value(grid, from...)
         from == to && return (x0, y0)
         x1, y1 = x_value(grid, to...), y_value(grid, to...)
     end
-    return (x0 + fraction * (x1 - x0), y0 + fraction * (y1 - y0))
+    x = x0 + fraction * (x1 - x0)
+    y = y0 + fraction * (y1 - y0)
+    return (x, y)
 end
 
 make_point(::Type{VT}, coordinates) where {VT <: Tuple} = convert(VT, coordinates)
@@ -102,7 +111,15 @@ make_point(::Type{VT}, coordinates) where {VT} = VT(coordinates...)
 next_side(s) = s == 4 ? 1 : s + 1
 previous_side(s) = s == 1 ? 4 : s - 1
 
-@inline corners(a, i, j) = @inbounds (a[i, j], a[i + 1, j], a[i + 1, j + 1], a[i, j + 1])
+@inline function corners(a, i, j)
+    @inbounds begin
+        c1 = a[i, j]
+        c2 = a[i + 1, j]
+        c3 = a[i + 1, j + 1]
+        c4 = a[i, j + 1]
+    end
+    return (c1, c2, c3, c4)
+end
 
 function classify_middle(region, grid::Grid, i, j)
     precise(z) = first(promote(float(z), float(crossed_level(region, X_EDGE_LOW))))
@@ -126,16 +143,24 @@ function splitting_class(region, grid, classes, i, j)
     return splits ? middle : INSIDE
 end
 
-"The stretch of each side that is in the region, as `(from, to)` point ids. `(0, 0)` if there is none."
+"The part of a cell side that is in the region, between two point ids."
+struct Stretch
+    from::Int
+    to::Int
+end
+
+const NO_STRETCH = Stretch(0, 0)
+
+"The stretch of each side that is in the region."
 function stretches_on_sides(region, classes, index, nx)
     corner_indices = (index, index + 1, index + 1 + nx, index + nx)
     edge_indices = (index, index + 1, index + nx, index)
     return ntuple(Val(4)) do s
         from_class, to_class = classes[s], classes[next_side(s)]
-        from_class == to_class != INSIDE && return (0, 0)
+        from_class == to_class != INSIDE && return NO_STRETCH
         from = limit_on_side(region, from_class, corner_indices[s], edge_indices[s], isodd(s))
         to = limit_on_side(region, to_class, corner_indices[next_side(s)], edge_indices[s], isodd(s))
-        return (from, to)
+        return Stretch(from, to)
     end
 end
 
@@ -154,7 +179,7 @@ corner_id(region::Between, corner_index) = point_id(region, corner_index, GRID_P
 function following_side(s, stretches, classes, split)
     split != INSIDE && classes[next_side(s)] == split && return previous_side(s)
     s = next_side(s)
-    while stretches[s] == (0, 0)
+    while stretches[s] == NO_STRETCH
         s = next_side(s)
     end
     return s

@@ -103,9 +103,9 @@ function trace_ring!(points::Vector{VT}, visited, start, workspace, grid, region
     current = start
     while true
         visited[current] = true
-        location = locate_point(grid, region, workspace.segments[current].from)
-        push!(points, make_point(VT, point_coordinates(grid, location)))
-        position = index_position(location)
+        point = locate_point(grid, region, workspace.segments[current].from)
+        push!(points, make_point(VT, point_coordinates(grid, point)))
+        position = index_position(point)
         if current == start
             origin = position
         else
@@ -119,6 +119,6 @@ function trace_ring!(points::Vector{VT}, visited, start, workspace, grid, region
     return area
 end
 
-index_position((from, to, fraction)) = from .+ Float64(fraction) .* (to .- from)
+index_position(point::EdgePoint) = point.from .+ Float64(point.fraction) .* (point.to .- point.from)
 
 doubled_triangle_area(a, b, c) = (b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2])
