@@ -20,9 +20,25 @@ end
     @test signed_area == 0.5
 end
 
-@testset "lines have a reproducible order" begin
-    z = [sin(i) * cos(j) for i in 1:30, j in 1:30]
-    @test [vertices(l) for l in lines(contour(1:30, 1:30, z, 0.1))] == [vertices(l) for l in lines(contour(1:30, 1:30, z, 0.1))]
+@testset "open lines come before closed ones" begin
+    z = [0 0 0 0 0; 0 2 0 0 2; 0 0 0 0 0]
+    @test [vertices(l) for l in lines(contour(1:3, 1:5, z, 1))] == [
+        [(1.5, 5.0), (2.0, 4.5), (2.5, 5.0)],
+        [(1.5, 2.0), (2.0, 1.5), (2.5, 2.0), (2.0, 2.5), (1.5, 2.0)],
+    ]
+end
+
+@testset "values equal to the level" begin
+    @test line_vertices(1:2, 1:2, [1 1; 2 2], 1) == [[(1.0, 1.0), (1.0, 2.0)]]
+    @test line_vertices(1:2, 1:2, [1 1; 2 2], 2) == []
+    @test line_vertices(1:2, 1:2, [0 2; 2 0], 1) == [[(1.0, 1.5), (1.5, 1.0)], [(1.5, 2.0), (2.0, 1.5)]]
+end
+
+@testset "limits of different types around large integers" begin
+    n = 2^53
+    z = [n n; n + 1 n + 1]
+    bands = contourbands(1:2, 1:2, z, Any[-Inf, n + 1, Inf])
+    @test [length(b.polygons) for b in bands] == [1, 1]
 end
 
 end

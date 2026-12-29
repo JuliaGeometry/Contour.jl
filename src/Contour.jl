@@ -60,18 +60,17 @@ contour levels. Each of the objects support [`level`](@ref),
 levels(cc::ContourCollection) = cc.contours
 
 """
-    contour(x, y, z, level::Number)
-    contour(x, y, z, level::Number, VT::Type)
+    contour(x, y, z, level::Number; [VT])
 
 Trace a single contour level, indicated by the argument `level`. The extracted vertex type
-maybe be specified by `VT`.
+may be specified by `VT`. Lines run so that higher values are to their left if `x` and `y`
+are both ascending.
 
 You'll usually call [`lines`](@ref) on the output of `contour`, and then iterate
 over the result.
 """
 function contour(x, y, z, level::Number; VT=nothing)
-    grid = Grid(x, y, z)
-    return trace_level!(Workspace(grid, AboveLevel), grid, level, vertex_type(VT, x, y, z))
+    return first(levels(contours(x, y, z, (level,); VT=VT)))
 end
 
 vertex_type(::Type{VT}, x, y, z) where {VT} = VT
@@ -90,16 +89,11 @@ function contours end
 """
     contours(x,y,z,levels;[VT])
 Trace the contour levels indicated by the `levels` argument.
-The extracted vertex type maybe be specified by the `VT` keyword.
+The extracted vertex type may be specified by the `VT` keyword.
 """
 function contours(x, y, z, levels; VT=nothing)
-    grid = Grid(x, y, z)
-    return trace_levels(grid, levels, vertex_type(VT, x, y, z))
-end
-
-function trace_levels(grid, levels, ::Type{VT}) where {VT}
-    workspace = Workspace(grid, AboveLevel)
-    return ContourCollection([trace_level!(workspace, grid, l, VT) for l in levels])
+    regions = [AboveLevel(level) for level in levels]
+    return ContourCollection(trace_regions(Grid(x, y, z), regions, vertex_type(VT, x, y, z)))
 end
 
 """
@@ -107,7 +101,7 @@ end
 
 Trace `Nlevels` contour levels at heights
 chosen by the library (using the  [`contourlevels`](@ref) function).
-The extracted vertex type maybe be specified by the `VT` keyword.
+The extracted vertex type may be specified by the `VT` keyword.
 """
 function contours(x, y, z, Nlevels::Integer;VT=nothing)
     contours(x, y, z, contourlevels(z, Nlevels); VT=VT)
@@ -157,9 +151,12 @@ include("outline.jl")
 include("lines.jl")
 include("bands.jl")
 
+# compiles the functions for the most common types
 for T in (Float32, Float64)
-    precompile(contours, (Vector{T}, Vector{T}, Matrix{T}, Vector{T}))
-    precompile(contourbands, (Vector{T}, Vector{T}, Matrix{T}, Vector{T}))
+    x, z = T[1, 2], T[1 2; 3 4]
+    contour(x, x, z, T(2))
+    contours(x, x, z, T[2, 3])
+    contourbands(x, x, z, T[2, 3])
 end
 
 end
